@@ -7,8 +7,9 @@ the library already has them.
     ./scripts/arxiv-lookup.py --no-abstract ...
 
 Ids and URLs (abs/, pdf/, html/, with or without a version) go to the export
-API in one request. Each --title is a separate search that prints its best
-matches, since a title can match several papers. For every paper it prints the
+API in one request. Each --title is a separate search that prints its matches,
+best first, and marks the one the words clearly name, if one is (the paper
+`paperlib add --title` would add). For every paper it prints the
 id and latest version, the publication date, the title, where it already is in
 the library if it is, whether it was skipped earlier (catalog/skipped.yaml) and
 why, and the abstract.
@@ -18,22 +19,22 @@ import re
 import sys
 import textwrap
 import time
-from urllib.parse import quote
 
-from paperlib import LIBRARY_DIR, arxiv_reply, fetch, library_arxiv_ids, norm_title, skipped_index
+from paperlib import (
+    ARXIV_API, LIBRARY_DIR, arxiv_reply, arxiv_title_search, fetch, library_arxiv_ids, norm_title, skipped_index,
+    title_match,
+)
 
-API = "https://export.arxiv.org/api/query"
 ARXIV_ID = re.compile(r"(\d{4}\.\d{4,5})(?:v\d+)?")
-STOP_WORDS = set("the and for with from into via are its our their this that not can how what when why who".split())
 
 
 def query(params):
-    return arxiv_reply(fetch(f"{API}?{params}", attempts=5))
+    return arxiv_reply(fetch(f"{ARXIV_API}?{params}", attempts=5))
 
 
-def show(arxiv_id, entry, in_library, skipped, abstract):
+def show(arxiv_id, entry, in_library, skipped, abstract, match=False):
     version = f"v{entry['version']}" if entry.get("version") else ""
-    print(f"{arxiv_id}{version} | {entry['published']} | {entry['title']}")
+    print(f"{arxiv_id}{version} | {entry['published']} | {entry['title']}" + ("  <- the title's match" if match else ""))
     if arxiv_id in in_library:
         print(f"  already in library: {in_library[arxiv_id].relative_to(LIBRARY_DIR)}")
     by_id, by_title = skipped
@@ -80,21 +81,19 @@ def main(argv):
     for title in titles:
         if ids or title is not titles[0]:
             time.sleep(3)  # the export API asks for a pause between requests
-        # The whole title as a phrase first; for a loose or partial title, all
-        # its content words. Stop words make an AND search match nothing.
-        words = re.findall(r"\w+", title)
-        entries = query(f"search_query=ti:%22{'+'.join(quote(w) for w in words)}%22&max_results=5")
-        if not entries:
-            time.sleep(3)
-            content = [w for w in words if len(w) > 2 and w.lower() not in STOP_WORDS]
-            entries = query(f"search_query={'+AND+'.join(f'ti:{quote(w)}' for w in content)}&max_results=5")
+        ranked = arxiv_title_search(title)
         print(f"== title search: {title}\n")
-        if not entries:
+        if ranked is None:
+            print("  error: arXiv export API gave no usable response\n")
+            failed = True
+            continue
+        if not ranked:
             print("  no matches\n")
             failed = True
             continue
-        for arxiv_id, entry in entries.items():
-            show(arxiv_id, entry, in_library, skipped, abstract)
+        match = title_match(title, ranked)
+        for arxiv_id, entry in ranked[:5]:
+            show(arxiv_id, entry, in_library, skipped, abstract, arxiv_id == match)
 
     sys.exit(1 if failed else 0)
 

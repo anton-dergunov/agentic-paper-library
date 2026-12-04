@@ -21,13 +21,13 @@ sys.path.insert(0, str(SCRIPTS))
 
 # command: (script, needs a library, what it does)
 COMMANDS = {
-    "add": ("add-paper.py", True, "add arXiv papers, a model choosing the folder and summary: <arxiv-url-or-id> ... [--to <topic>] [--dry-run]"),
+    "add": ("add-paper.py", True, "add arXiv papers, a model choosing the folder and summary: <arxiv-url-or-id> ... [--title \"title words\"] [--to <topic>] [--dry-run]"),
     "info": ("paper-info.py", True, "what is known about a paper, in the library or not: <arxiv-url-or-id or title words> ... [--json] [--facts] [--abstract]"),
     "add-arxiv": ("add-arxiv-paper.sh", True, "add a paper from arXiv: <arxiv-url-or-id> <topic>"),
     "add-pdf": ("add-pdf-paper.sh", True, "add a local PDF: <file.pdf> <topic> [--title ...] [--source ...]"),
     "add-web": ("add-web-article.py", True, "add a paper published as a web page: <url> <topic>"),
     "add-batch": ("add-batch.py", True, "add a reviewed reading list (TSV), resumably"),
-    "lookup": ("arxiv-lookup.py", True, "arXiv metadata, and whether a paper is in the library or skipped"),
+    "lookup": ("arxiv-lookup.py", True, "arXiv metadata, and whether a paper is in the library or skipped: <arxiv-url-or-id> ... [--title \"title words\"]"),
     "pending-summaries": ("pending-summaries.py", True, "papers with an empty summary, with abstracts"),
     "apply-summaries": ("apply-summaries.py", True, "write numbered summaries back into papers"),
     "skips": ("reading-list-skips.py", True, "record papers struck from a reading list as skipped"),
@@ -107,7 +107,7 @@ def main(argv):
         env = script_env()
         codes = [run([sys.executable, str(ENGINE / "tests" / name)], env)
                  for name in ("test_text_layer.py", "test_locate.py", "test_highlights.py", "test_meaning.py",
-                              "test_agents.py", "test_example_library.py")]
+                              "test_title_search.py", "test_agents.py", "test_example_library.py")]
         return next((code for code in codes if code), 0)
     if name == "install-vscode":
         return install_vscode()

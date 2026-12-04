@@ -203,6 +203,9 @@ with tempfile.TemporaryDirectory() as tmp:
     result = command("add-paper.py", "2305.18290")
     check("add without an agent or --to: says how, adds nothing", result.returncode == 1
           and "--to <topic>" in result.stderr and "Traceback" not in result.stderr, result.stderr)
+    result = command("add-paper.py", "--title", "direct preference optimization")
+    check("add --title without an agent or --to: says how, before asking arXiv", result.returncode == 1
+          and "--to <topic>" in result.stderr and "not an arXiv id" not in result.stderr, result.stderr)
     result = command("add-paper.py", "2305.18290", "--to", "nlp")
     check("add --to an undeclared folder: refused", result.returncode == 1
           and "not a folder declared" in result.stderr, result.stderr)

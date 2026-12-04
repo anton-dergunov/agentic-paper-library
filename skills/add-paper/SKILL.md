@@ -14,7 +14,8 @@ Paths below are the defaults; `.claude/library-guide.md` has this library's.
    version, date, title, abstract, and the path if the paper is already in the library.
    - arXiv URLs or ids: `paperlib lookup <id-or-url> [...]`, all in one call.
    - A title, or a local PDF named by its title: `paperlib lookup --title "<title>"`.
-     Confirm the match with the reader if the title differs. If it is not on arXiv, use
+     It lists the closest titles first and marks `<- the title's match` when the words
+     name one paper; confirm any other match with the reader. If it is not on arXiv, use
      the local PDF.
    - `already in library`: not added again.
    - `skipped earlier`: declined before (`catalog/skipped.yaml` has the reason). Say so and

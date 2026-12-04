@@ -24,7 +24,7 @@ A paper's text and its PDF have the same topic path and filename stem.
 
 ## Rules
 
-- **Add papers only with paperlib**: the `add-paper` skill (any source, a new folder, or the inbox), `paperlib add <arxiv-url-or-id> ...` (chooses the folder and summary itself, never creates one), or the `expand-library` skill for tens of papers.
+- **Add papers only with paperlib**: the `add-paper` skill (any source, a new folder, or the inbox), `paperlib add <arxiv-url-or-id> ...` or `paperlib add --title "<title words>"` (chooses the folder and summary itself, never creates one; a title adds only the paper its words clearly name), or the `expand-library` skill for tens of papers.
 - **A paper named in passing**: `paperlib info <arxiv-url-or-id or title words>` says whether the library has it and where its text, note and review are; for one it lacks, its citations, what it proposes and the nearest library papers. It reports and never recommends.
 - **Find papers by what they are about**: `paperlib meaning "<description>" [--in <topic>]` ranks the library's papers by meaning, across folders and wording, and `paperlib similar <paper>` lists a paper's nearest. Use them where grep would miss a paper that words it otherwise.
 - **Move papers only with `paperlib move <paper.txt> <topic>`**, which moves the text and the PDF together; a hand `mv` splits the trees. Take one out only with `paperlib remove <paper.txt, arxiv id or title words> [--reason "..."]`: it lists what it will delete (text, PDF, note) and what it leaves, and deletes with `--yes`, so show {{reader}} the list first; `--reason` also records the skip. Filenames follow `paperlib filename "<title>"` (a colon becomes ". "); `paperlib rename` re-applies the rule.

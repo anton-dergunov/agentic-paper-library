@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Add arXiv papers without an agent session: a model picks the folder and writes the summary.
 
-    ./scripts/add-paper.py <arxiv-id-or-url> [...] [--to <topic>] [--model ID] [--dry-run]
+    ./scripts/add-paper.py <arxiv-id-or-url> [...] [--title "title words"] [--to <topic>] [--model ID] [--dry-run]
 
 For each paper: arXiv's metadata, then one model request (through the coding agent's command
 line, paperlib.ask_model) with the topic tree, the title and the abstract, which answers with
@@ -9,6 +9,11 @@ a folder, the paper's type and a one-line summary; then add-arxiv-paper.sh into 
 and the type and summary are set. `paperlib read` replaces the type if the whole paper says
 otherwise. The indexes are rebuilt and the library checked once at the end.
 
+    --title WORDS a paper named by words from its title (repeatable, and with ids too): arXiv's
+                  titles are searched (paperlib.arxiv_title_search), and the paper is added when
+                  the words clearly name one: the only match, or the only one whose whole title
+                  is the words. Otherwise the closest titles are listed, best first, and none
+                  is added; add the right one by its id, or give more of its title's words
     --to TOPIC    file the papers in this declared folder, whatever the model would choose.
                   With no coding agent (`paperlib agent`), it is required, and the papers
                   are added with no summary and no type, to be set later
@@ -25,15 +30,15 @@ means at least one paper was not added, or the library check failed.
 import re
 import subprocess
 import sys
+import time
 from urllib.parse import quote
 
 from paperlib import (
-    AGENT_HINT, FILING_EFFORT, LIBRARY_DIR, SCRIPTS_DIR, agent_status, arxiv_reply, ask_model, fetch,
-    filing_choice, filing_prompts, library_arxiv_ids, load_topics, model_for, norm_title, read_paper,
-    skipped_index, write_paper,
+    AGENT_HINT, ARXIV_API, FILING_EFFORT, LIBRARY_DIR, SCRIPTS_DIR, agent_status, arxiv_reply, arxiv_title_search,
+    ask_model, fetch, filing_choice, filing_prompts, library_arxiv_ids, load_topics, model_for, norm_title,
+    read_paper, skipped_index, title_match, write_paper,
 )
 
-API = "https://export.arxiv.org/api/query"
 ARXIV_ID = re.compile(r"(\d{4}\.\d{4,5})(v\d+)?")
 
 
@@ -42,16 +47,18 @@ def main(argv):
     options = {"--model": None, "--to": None}
     dry_run = "--dry-run" in argv
     args = [a for a in argv if a != "--dry-run"]
-    raw = []
+    raw, titles = [], []
     while args:
         arg = args.pop(0)
         if arg in options and args:
             options[arg] = args.pop(0)
+        elif arg == "--title" and args:
+            titles.append(args.pop(0))
         elif ARXIV_ID.search(arg):
             raw.append(arg)
         else:
             sys.exit(f"error: not an arXiv id or URL: {arg}\n\n{__doc__}")
-    if not raw:
+    if not raw and not titles:
         sys.exit(__doc__)
     model = options["--model"] or model_for("filing")
     topics = load_topics()
@@ -67,16 +74,43 @@ def main(argv):
                  f"Or {AGENT_HINT}.")
     # The id with its version, if one was given, is what add-arxiv-paper.sh fetches.
     wanted = {ARXIV_ID.search(r).group(1): ARXIV_ID.search(r).group(0) for r in raw}
+    in_library = library_arxiv_ids()
+    skipped_by_id, skipped_by_title = skipped_index()
+    added, left = 0, 0
 
-    data = fetch(f"{API}?id_list={quote(','.join(wanted))}&max_results={len(wanted)}", attempts=5)
+    for n, title in enumerate(titles):
+        if n:
+            time.sleep(3)  # the export API asks for a pause between requests
+        ranked = arxiv_title_search(title)
+        if not ranked:
+            print(f'"{title}": ' + ("error: arXiv export API gave no usable response" if ranked is None
+                                    else "no paper on arXiv has these words in its title"))
+            left += 1
+            continue
+        match = title_match(title, ranked)
+        if match:
+            print(f'"{title}": found {match}')
+            wanted.setdefault(match, match)
+            continue
+        print(f'"{title}": several papers match; not added. The closest titles (add one by its id, or give '
+              "more of the title's words):")
+        for arxiv_id, entry in ranked[:10]:
+            skip = skipped_by_id.get(arxiv_id) or skipped_by_title.get(norm_title(entry["title"]))
+            mark = " [in library]" if arxiv_id in in_library else " [skipped earlier]" if skip else ""
+            print(f"  {arxiv_id} | {entry['published']} | {entry['title']}{mark}")
+        left += 1
+    if not wanted:
+        print(f"add: 0 added, {left} not added")
+        sys.exit(1)
+    if titles:
+        time.sleep(3)
+
+    data = fetch(f"{ARXIV_API}?id_list={quote(','.join(wanted))}&max_results={len(wanted)}", attempts=5)
     entries = arxiv_reply(data)
     if entries is None:
         sys.exit("error: arXiv export API gave no usable response")
 
     system, the_paper = filing_prompts(topics)
-    in_library = library_arxiv_ids()
-    skipped_by_id, skipped_by_title = skipped_index()
-    added, left = 0, 0
 
     for arxiv_id, with_version in wanted.items():
         entry = entries.get(arxiv_id)
