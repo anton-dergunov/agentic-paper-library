@@ -4,8 +4,8 @@
     paperlib [-C <library>] <command> [arguments]
 
 Run it anywhere inside a library (a folder with paper-library.yaml at its
-root), or name the library with -C or PAPER_LIBRARY. `filename`, `init`, `test` and
-`install-vscode` work outside one too. `paperlib <command> --help` shows a
+root), or name the library with -C or PAPER_LIBRARY. `filename`, `agent`, `init`, `test`
+and `install-vscode` work outside one too. `paperlib <command> --help` shows a
 command's own usage where the script has one.
 """
 
@@ -21,7 +21,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 # command: (script, needs a library, what it does)
 COMMANDS = {
-    "add": ("add-paper.py", True, "add arXiv papers, a model choosing the folder and summary: <arxiv-url-or-id> ... [--dry-run]"),
+    "add": ("add-paper.py", True, "add arXiv papers, a model choosing the folder and summary: <arxiv-url-or-id> ... [--to <topic>] [--dry-run]"),
     "info": ("paper-info.py", True, "what is known about a paper, in the library or not: <arxiv-url-or-id or title words> ... [--json] [--facts] [--abstract]"),
     "add-arxiv": ("add-arxiv-paper.sh", True, "add a paper from arXiv: <arxiv-url-or-id> <topic>"),
     "add-pdf": ("add-pdf-paper.sh", True, "add a local PDF: <file.pdf> <topic> [--title ...] [--source ...]"),
@@ -55,9 +55,10 @@ COMMANDS = {
     "set-summary": ("paperlib.py", True, "set a paper's summary: <paper.txt> <summary>"),
     "set-type": ("paperlib.py", True, "set a paper's type: <paper.txt> <type>"),
     "filename": ("paperlib.py", False, "the filename stem for a title: <title>"),
+    "agent": ("paperlib.py", False, "the coding agent that add, info, fill-types and read ask, and whether it is installed"),
 }
 # paperlib.py's own subcommands keep their name, as does a command a script serves beside its own.
-PAPERLIB_SUBCOMMANDS = {"set-summary", "set-type", "filename", "reread", "embed", "meaning", "similar", "tags",
+PAPERLIB_SUBCOMMANDS = {"set-summary", "set-type", "filename", "agent", "reread", "embed", "meaning", "similar", "tags",
                         "starred"}
 
 
@@ -106,7 +107,7 @@ def main(argv):
         env = script_env()
         codes = [run([sys.executable, str(ENGINE / "tests" / name)], env)
                  for name in ("test_text_layer.py", "test_locate.py", "test_highlights.py", "test_meaning.py",
-                              "test_example_library.py")]
+                              "test_agents.py", "test_example_library.py")]
         return next((code for code in codes if code), 0)
     if name == "install-vscode":
         return install_vscode()

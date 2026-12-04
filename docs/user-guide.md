@@ -30,7 +30,7 @@ You need:
 |---|---|
 | [uv](https://docs.astral.sh/uv/) | Runs `paperlib`; it creates the Python environment on first use. |
 | poppler (`brew install poppler`, `apt install poppler-utils`) | `pdftotext`, which makes a paper's text from its PDF. |
-| [Claude Code](https://claude.com/claude-code) (`claude`) | The skills, and the commands that ask a model: `paperlib add`, `info` and `read`. |
+| A coding agent: [Claude Code](https://claude.com/claude-code) (`claude`), or Codex or Antigravity | The skills, and the commands that ask a model: `paperlib add`, `info`, `fill-types` and `read`. Claude Code is the default; [Agents](configuration.md#agents) sets another, or none, and says what works without one. |
 | Google Chrome or Chromium, and Node.js | Web articles only. |
 | Node.js and VS Code's `code` command | The VS Code extension only. |
 
@@ -188,6 +188,7 @@ The agent uses them too, when grep would miss a paper that words a topic differe
 ```bash
 paperlib add 2305.18290                                  # a model picks the folder and the type, and writes the summary
 paperlib add 2305.18290 --dry-run                        # show the folder, the type and the summary, add nothing
+paperlib add 2305.18290 --to llm/post-training           # into this folder; without an agent, no summary or type
 paperlib add-arxiv 2305.18290 llm/post-training          # or name the folder yourself
 paperlib add-pdf ~/Downloads/paper.pdf ml/classics --title "The Exact Title"
 paperlib add-web https://distill.pub/2017/momentum/ deep-learning/optimization
@@ -313,6 +314,7 @@ In a terminal (`paperlib --help` has the full list):
 | Command | Does | Section |
 |---|---|---|
 | `init` | Creates or refreshes a library | [2](#2-create-a-library) |
+| `agent` | The coding agent the commands ask, and whether it is installed | [Agents](configuration.md#agents) |
 | `install-vscode` | One-time install of the VS Code extension | [4](#4-set-up-vs-code) |
 | `info` | A quick look at a paper | [5](#5-look-at-a-paper) |
 | `meaning`, `similar`, `embed` | Find papers by what they are about; a paper's nearest; embed new papers | [6](#6-find-papers-by-meaning) |
@@ -325,7 +327,7 @@ In a terminal (`paperlib --help` has the full list):
 | `build-index`, `check`, `check-pages` | Rebuild the indexes, check consistency, check cited pages | [11](#11-check-the-librarys-health) |
 | `text` | Make papers' text again from their PDFs | [11](#11-check-the-librarys-health) |
 
-In a Claude Code session:
+In a Claude Code session (Codex finds the same skills in `.agents/skills/`):
 
 | Skill | Does | Section |
 |---|---|---|

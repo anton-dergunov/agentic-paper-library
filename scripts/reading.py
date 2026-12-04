@@ -117,7 +117,8 @@ def overview():
                  f"{money(totals[4]):>8s}", 1))
     if outside:
         print(f"{len(outside)} papers are in no review scope (review_scopes in paper-library.yaml).")
-    print("Cost: API price of `paperlib read`, a request a paper. `paperlib reading <scope>` lists them.")
+    print("Cost: API price of `paperlib read` with Claude Code, a request a paper. "
+          "`paperlib reading <scope>` lists them.")
 
 
 def one_scope(scope):

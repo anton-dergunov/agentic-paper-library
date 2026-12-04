@@ -21,4 +21,4 @@ Lead with the intuition and a concrete example before the formalism; restate
 heavy notation in plain terms. Say what is new compared with papers already in
 the library, and give page numbers for anything worth looking up in the PDF.
 
-@.claude/library-guide.md
+The library's conventions, which every session follows: @.claude/library-guide.md

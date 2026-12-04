@@ -89,7 +89,9 @@ paperlib embed                                       # once: embeds the papers f
 
 The [user guide](docs/user-guide.md) takes it from there, task by task: the layout of a library, VS Code, looking at a paper before adding it, adding and removing papers, reading with the agent, literature reviews, and checking the library's health.
 
-`paperlib init` links the skills into the library's `.claude/skills/`, so Claude Code opened there has them. To use the skills from other folders, install them as a plugin instead: `/plugin marketplace add anton-dergunov/agentic-paper-library`. They still need `paperlib` on your PATH.
+`paperlib init` links the skills into the library's `.claude/skills/` (and `.agents/skills/` for Codex), so Claude Code opened there has them. To use the skills from other folders, install them as a plugin instead: `/plugin marketplace add anton-dergunov/agentic-paper-library`. They still need `paperlib` on your PATH.
+
+Claude Code is the default agent. Codex, Antigravity or a local model can be set instead, or no agent at all: then `paperlib add --to <topic>` still adds papers, without a summary ([Agents](docs/configuration.md#agents)).
 
 [examples/library](examples/library/) is a small library made this way: three openly licensed papers, DPO and Larimar from arXiv as their text layers, and Distill's "Why Momentum Really Works" as a web article.
 

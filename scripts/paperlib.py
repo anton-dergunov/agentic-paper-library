@@ -11,6 +11,7 @@ Also usable from the shell scripts:
     paperlib.py find-arxiv <arxiv-id>
     paperlib.py set-summary <paper> <summary>
     paperlib.py filename <title>
+    paperlib.py agent
     paperlib.py set-type <paper> <type>
     paperlib.py tags [<tag>]
     paperlib.py starred
@@ -24,7 +25,8 @@ text-paper writes a paper file from the frontmatter piped to it and the PDF, as
 the add scripts do; find-arxiv prints the paper file of an arXiv id, or an empty
 line. set-summary and set-type rewrite
 the paper's `summary:` or `type:` field in place; filename prints the filename
-stem for a title; fetch downloads a URL with fetch()'s retries, writing an empty
+stem for a title; agent shows the coding agent the model
+requests go to; fetch downloads a URL with fetch()'s retries, writing an empty
 file on 404 or repeated failure; shell-config prints the library's paths as
 shell assignments for config.sh, and fails outside a library. tags lists the
 reader's tags (or one tag's papers) and starred the papers starred to read, from
@@ -520,41 +522,76 @@ def review_scopes():
     return ([("", loose)] if loose else []) + groups
 
 
+# The coding agent that answers the single requests of `add`, `info`, `fill-types` and `read`
+# (agent_cli.py). PAPERLIB_AGENT chooses it on one machine, `agent:` in paper-library.yaml for
+# the library; Claude Code by default. `none` says there is none: those commands then do what
+# they can without a model (docs/configuration.md#agents).
+AGENT_SOURCE, AGENT = next((source, str(value).strip().lower()) for source, value in (
+    ("PAPERLIB_AGENT", os.environ.get("PAPERLIB_AGENT")), (CONFIG_NAME, CONFIG.get("agent")),
+    ("the default", "claude")) if value)
+# The `command` agent's command line: a program that reads the prompt on stdin.
+AGENT_COMMAND = os.environ.get("PAPERLIB_AGENT_COMMAND") or CONFIG.get("agent_command")
+AGENT_HINT = ("set PAPERLIB_AGENT, or `agent:` in paper-library.yaml, to claude, codex, antigravity or "
+              "command (docs/configuration.md#agents)")
+# The config key of each role's model, and Claude's defaults (experiments/skill-models,
+# experiments/reading-models). The other agents' defaults are their own configured model.
+MODEL_KEYS = {"filing": "filing_model", "info": "info_model", "reader": "reader_model"}
+DEFAULT_MODELS = {"claude": {"filing": "sonnet", "info": "sonnet", "reader": "opus"}}
+
+
+class NoAgent(RuntimeError):
+    """No coding agent can take a request: none is set, or its program is not installed."""
+
+
+def agent_status():
+    """(True, the agent's program) when AGENT can take a request; else (False, why not)."""
+    import agent_cli
+    return agent_cli.status(AGENT, AGENT_COMMAND)
+
+
+def model_for(role, agent=None):
+    """The model of a role (filing, info, reader) for an agent, or None for the agent's own
+    default. The config gives a model by agent (`filing_model: {claude: sonnet, codex: ...}`),
+    or one name for the agent the config itself names, so that a machine choosing another
+    agent with PAPERLIB_AGENT does not send it Claude's model names."""
+    agent = agent or AGENT
+    value = CONFIG.get(MODEL_KEYS[role])
+    if isinstance(value, dict):
+        value = value.get(agent)
+    elif str(CONFIG.get("agent") or "claude").strip().lower() != agent:
+        value = None
+    return str(value) if value else DEFAULT_MODELS.get(agent, {}).get(role)
+
+
 def ask_model(model, system, prompt, effort=None):
-    """One request to a Claude model through `claude -p`, with no tools.
+    """One request to the configured agent (AGENT; agent_cli.py), with no tools for Claude Code
+    and a read-only sandbox for the others. `model` None is the agent's own default.
 
-    Returns (reply text, usage dict); raises RuntimeError on failure. The usage's `input` is
-    all input tokens, of which `cache_write` were written to the prompt cache and
-    `cache_read` read from it; `thinking` is the part of `output` spent thinking.
-
-    The environment keeps the user's CLAUDE.md files and background requests out of the
-    request: they are about 800 of its 1,400 fixed tokens (experiments/prompt-trim). It also
-    keeps the cache to five minutes: `claude -p` writes the whole request, the paper too, to
-    the cache, and a one-hour write costs twice the input price where a five-minute one costs
-    1.25 times (docs/design.md).
+    Returns (reply text, usage dict); raises NoAgent when no agent can take it, and
+    RuntimeError on any other failure. The usage's `input` is all input tokens, of which
+    `cache_write` were written to the prompt cache and `cache_read` read from it; `thinking`
+    is the part of `output` spent thinking; `usd` is None when the agent does not say.
     """
-    env = {**os.environ, "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
-           "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "FORCE_PROMPT_CACHING_5M": "1"}
-    with tempfile.TemporaryDirectory() as empty:
-        done = subprocess.run(
-            ["claude", "-p", "--model", model, "--tools", "", "--system-prompt", system,
-             "--output-format", "json", "--no-session-persistence"]
-            + (["--effort", effort] if effort else []),
-            input=prompt, capture_output=True, text=True, cwd=empty, env=env)
-    try:
-        reply = json.loads(done.stdout)
-    except ValueError:
-        raise RuntimeError((done.stderr or done.stdout or "no output").strip()[:300])
-    if reply.get("is_error") or not reply.get("result"):
-        raise RuntimeError(str(reply.get("result") or reply.get("subtype") or "no reply")[:300])
-    usage = reply.get("usage", {})
-    return reply["result"], {
-        "input": sum(usage.get(k, 0) or 0 for k in
-                     ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
-        "output": usage.get("output_tokens", 0), "usd": reply.get("total_cost_usd"),
-        "cache_write": usage.get("cache_creation_input_tokens", 0) or 0,
-        "cache_read": usage.get("cache_read_input_tokens", 0) or 0,
-        "thinking": (usage.get("output_tokens_details") or {}).get("thinking_tokens", 0) or 0}
+    available, why = agent_status()
+    if not available:
+        raise NoAgent(f"{why}; {AGENT_HINT}")
+    import agent_cli
+    return agent_cli.ask(AGENT, model, system, prompt, effort, AGENT_COMMAND)
+
+
+def print_agent():
+    """`paperlib agent`: the agent the commands use, whether it is there, and its models."""
+    available, found = agent_status()
+    print(f"agent:  {AGENT} (from {AGENT_SOURCE})" + (f", command: {AGENT_COMMAND}" if AGENT == "command" else ""))
+    print(f"status: {'found at ' + found if available else 'not available: ' + found}")
+    if AGENT not in ("none", "command"):
+        own = "(the agent's default)"
+        print("models: " + ", ".join(f"{role} {model_for(role) or own}" for role in MODEL_KEYS))
+    print("uses:   paperlib add (folder, type, summary), info (description), fill-types, read")
+    if not available:
+        print(f"\nWithout an agent, `paperlib add <id> --to <folder>` adds a paper with no summary or type,\n"
+              f"`info` gives the facts, and `read` is not available. To use one: {AGENT_HINT}.")
+    return 0 if available else 1
 
 
 # The effort of `paperlib add` and `paperlib info`'s requests, set here rather than left to
@@ -1180,6 +1217,8 @@ def _main(argv):
             sys.exit(f"error: {e}")
     elif len(argv) == 3 and argv[1] == "find-arxiv":
         print(library_arxiv_ids().get(argv[2], ""))
+    elif len(argv) == 2 and argv[1] == "agent":
+        sys.exit(print_agent())
     elif len(argv) == 3 and argv[1] == "filename":
         print(title_to_filename(argv[2]))
     elif len(argv) == 4 and argv[1] == "set-summary":

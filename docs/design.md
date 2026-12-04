@@ -383,6 +383,17 @@ The `overview` skill covers step 2. Steps 3 and 4 work in any session today; the
   `move`, `rename` and `remove` keep its paths in step. Highlights stay in the PDFs, whichever
   app made them; `paperlib highlights` reads them with PyMuPDF, about 6 ms a paper, with the
   words under each.
+- **The agent behind the commands (2026-12-04).** `paperlib add`, `info`, `fill-types` and
+  `read` send their requests through a coding agent's command line (`scripts/agent_cli.py`):
+  Claude Code by default, Codex, Antigravity, or any program that reads a prompt on stdin.
+  The command line rather than each vendor's API, because the reader's subscription to the
+  agent then pays, as it does for the skills. The price is the agent's own system prompt:
+  Antigravity sends about 16,000 tokens of its own with a one-line prompt, where `claude -p`
+  without tools and CLAUDE.md files sends 1,400 (experiments/prompt-trim). With no agent, the
+  commands do what needs no model (`add --to` files a paper with an empty summary and type;
+  `info` gives its facts) and say how to set one up. The models were measured with Claude
+  only; the other agents use their own default model until they are measured
+  ([plan](plans/agent-independence.md)).
 - **Other tools considered:** Open Paper (same shape as PaperNook), Khoj (meaning-based search;
   meaning search is now the engine's own, above), pdfpal (its CLI-plus-skill design is
   what this project does), Paperless-ngx (a document archive, not a reader).

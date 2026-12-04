@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Check that the library is consistent. Exits non-zero on any problem.
 
-    ./scripts/check-library.py
+    ./scripts/check-library.py [--unfinished-ok]
+
+With --unfinished-ok, a paper without a summary or a type is counted as unfinished, not as a
+problem: `paperlib add --to` leaves both empty when no coding agent is set up.
 
 Checks:
 
@@ -103,12 +106,17 @@ def check_reviews():
     return problems
 
 
-def check_paper(paper, meta):
+# What a model writes when a paper is filed: without a coding agent it can be left to fill later.
+UNFINISHED = ("type", "summary")
+
+
+def check_paper(paper, meta, unfinished_ok=False):
     """The problems of one paper's file and frontmatter."""
     rel = paper.relative_to(LIBRARY_DIR)
     if not meta:
         return [f"{rel}: no frontmatter"]
-    problems = [f"{rel}: missing or empty `{field}`" for field in REQUIRED if not meta.get(field)]
+    problems = [f"{rel}: missing or empty `{field}`" for field in REQUIRED
+                if not meta.get(field) and not (unfinished_ok and field in UNFINISHED)]
     if meta.get("source") and meta["source"] not in SOURCES:
         problems.append(f"{rel}: unknown source `{meta['source']}`")
     if meta.get("type") and meta["type"] not in TYPES:
@@ -127,6 +135,7 @@ def check_paper(paper, meta):
 
 
 def main():
+    unfinished_ok = "--unfinished-ok" in sys.argv[1:]
     problems = []
     index = paper_index()
     papers = sorted(index)
@@ -138,7 +147,7 @@ def main():
 
     seen = {}
     for paper in papers:
-        problems += check_paper(paper, index[paper])
+        problems += check_paper(paper, index[paper], unfinished_ok)
         key = paper.with_suffix("")
         if key in seen:
             problems.append(f"{paper.relative_to(LIBRARY_DIR)}: also in the library as {seen[key].name}")
@@ -173,7 +182,9 @@ def main():
 
     for p in problems:
         print(p)
-    print(f"check-library: {len(papers)} papers, {len(problems)} problems")
+    unfinished = sum(any(not index[p].get(f) for f in UNFINISHED) for p in papers if index[p]) if unfinished_ok else 0
+    print(f"check-library: {len(papers)} papers, {len(problems)} problems"
+          + (f"; {unfinished} without a summary or type yet" if unfinished else ""))
     sys.exit(1 if problems else 0)
 
 

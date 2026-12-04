@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """Add arXiv papers without an agent session: a model picks the folder and writes the summary.
 
-    ./scripts/add-paper.py <arxiv-id-or-url> [...] [--model ID] [--dry-run]
+    ./scripts/add-paper.py <arxiv-id-or-url> [...] [--to <topic>] [--model ID] [--dry-run]
 
-For each paper: arXiv's metadata, then one model request (through `claude -p`, no tools) with
-the topic tree, the title and the abstract, which answers with a folder, the paper's type
-and a one-line summary; then add-arxiv-paper.sh into that folder, and the type and summary
-are set. `paperlib read` replaces the type if the whole paper says otherwise. The indexes are
-rebuilt and the library checked once at the end.
+For each paper: arXiv's metadata, then one model request (through the coding agent's command
+line, paperlib.ask_model) with the topic tree, the title and the abstract, which answers with
+a folder, the paper's type and a one-line summary; then add-arxiv-paper.sh into that folder,
+and the type and summary are set. `paperlib read` replaces the type if the whole paper says
+otherwise. The indexes are rebuilt and the library checked once at the end.
 
+    --to TOPIC    file the papers in this declared folder, whatever the model would choose.
+                  With no coding agent (`paperlib agent`), it is required, and the papers
+                  are added with no summary and no type, to be set later
     --model ID    the filing model (default: `filing_model` in paper-library.yaml, else
-                  sonnet; experiments/skill-models compares the candidates)
+                  sonnet for Claude Code; experiments/skill-models compares the candidates)
     --dry-run     print the folder, the reason, the type and the summary, and add nothing
 
 A paper already in the library, or skipped earlier (catalog/skipped.yaml), is not added. No
@@ -25,8 +28,9 @@ import sys
 from urllib.parse import quote
 
 from paperlib import (
-    CONFIG, FILING_EFFORT, LIBRARY_DIR, SCRIPTS_DIR, arxiv_reply, ask_model, fetch, filing_choice,
-    filing_prompts, library_arxiv_ids, load_topics, norm_title, read_paper, skipped_index, write_paper,
+    AGENT_HINT, FILING_EFFORT, LIBRARY_DIR, SCRIPTS_DIR, agent_status, arxiv_reply, ask_model, fetch,
+    filing_choice, filing_prompts, library_arxiv_ids, load_topics, model_for, norm_title, read_paper,
+    skipped_index, write_paper,
 )
 
 API = "https://export.arxiv.org/api/query"
@@ -35,7 +39,7 @@ ARXIV_ID = re.compile(r"(\d{4}\.\d{4,5})(v\d+)?")
 
 def main(argv):
     sys.stdout.reconfigure(line_buffering=True)  # keep our lines in order with the scripts' own
-    options = {"--model": None}
+    options = {"--model": None, "--to": None}
     dry_run = "--dry-run" in argv
     args = [a for a in argv if a != "--dry-run"]
     raw = []
@@ -49,7 +53,18 @@ def main(argv):
             sys.exit(f"error: not an arXiv id or URL: {arg}\n\n{__doc__}")
     if not raw:
         sys.exit(__doc__)
-    model = options["--model"] or CONFIG.get("filing_model") or "sonnet"
+    model = options["--model"] or model_for("filing")
+    topics = load_topics()
+    given = options["--to"] and options["--to"].strip("/")
+    if given and given not in topics:
+        sys.exit(f"error: `{given}` is not a folder declared in catalog/topics.yaml; "
+                 "add it there first, or name one that is")
+    available, why = agent_status()
+    if not available and not given:
+        sys.exit(f"add: {why}, so no model can choose the folder and write the summary.\n"
+                 "Name the folder, and the papers are added with no summary or type:\n"
+                 "  paperlib add <arxiv-id> ... --to <topic>   (catalog/topics.yaml lists the topics)\n"
+                 f"Or {AGENT_HINT}.")
     # The id with its version, if one was given, is what add-arxiv-paper.sh fetches.
     wanted = {ARXIV_ID.search(r).group(1): ARXIV_ID.search(r).group(0) for r in raw}
 
@@ -58,7 +73,6 @@ def main(argv):
     if entries is None:
         sys.exit("error: arXiv export API gave no usable response")
 
-    topics = load_topics()
     system, the_paper = filing_prompts(topics)
     in_library = library_arxiv_ids()
     skipped_by_id, skipped_by_title = skipped_index()
@@ -80,20 +94,25 @@ def main(argv):
                   "  not added; remove it from catalog/skipped.yaml to add it")
             left += 1
             continue
-        try:
-            reply, _ = ask_model(model, system, the_paper.format(
-                title=entry["title"], abstract=entry["abstract"]), effort=FILING_EFFORT)
-            folder, reason, kind, summary = filing_choice(reply, topics)
-        except RuntimeError as error:
-            print(f"  not added: {error}")
-            left += 1
-            continue
+        folder, reason, kind, summary = given, "given with --to", None, ""
+        if available:
+            try:
+                reply, _ = ask_model(model, system, the_paper.format(
+                    title=entry["title"], abstract=entry["abstract"]), effort=FILING_EFFORT)
+                chosen, reason, kind, summary = filing_choice(reply, topics)
+            except RuntimeError as error:
+                print(f"  not added: {error}")
+                left += 1
+                continue
+            if given and chosen != given:
+                reason = f"given with --to; the model chose {chosen or 'none'}: {reason}"
+            folder = given or chosen
         if not folder:
             print(f"  not added: no declared folder fits ({reason})\n"
                   "  use the add-paper skill, which proposes a new folder")
             left += 1
             continue
-        print(f"  folder:  {folder} ({reason})\n  type:    {kind or '(none)'}\n  summary: {summary}")
+        print(f"  folder:  {folder} ({reason})\n  type:    {kind or '(none)'}\n  summary: {summary or '(none)'}")
         if dry_run:
             continue
         code = subprocess.run([str(SCRIPTS_DIR / "add-arxiv-paper.sh"), with_version, folder]).returncode
@@ -103,15 +122,22 @@ def main(argv):
             left += 1
             continue
         meta, body = read_paper(path)
-        meta["summary"] = summary
-        if kind:
-            meta["type"] = kind
-        write_paper(path, meta, body)
+        if summary or kind:
+            meta["summary"] = summary
+            if kind:
+                meta["type"] = kind
+            write_paper(path, meta, body)
         added += 1
 
-    broken = added and any(subprocess.run([sys.executable, str(SCRIPTS_DIR / script)]).returncode
+    # Without an agent the papers have no summary or type yet, which is not a problem here.
+    broken = added and any(subprocess.run([sys.executable, str(SCRIPTS_DIR / script)]
+                                          + ([] if available or script == "build-index.py" else ["--unfinished-ok"])).returncode
                            for script in ("build-index.py", "check-library.py"))
     print(f"add: {added} added, {left} not added" + (" (dry run)" if dry_run else ""))
+    if not available and (added or dry_run):
+        print("add: with no coding agent, the summary and type are left empty. Set them with "
+              "`paperlib set-summary` and `paperlib set-type`, or once an agent is set up, with "
+              "`paperlib fill-types` and an agent session (`paperlib pending-summaries`).")
     sys.exit(1 if left or broken else 0)
 
 

@@ -5,7 +5,7 @@
 
 For every paper named, or under a scope (a folder of the library), or in the whole library
 when none is named, whose frontmatter has no `type`: the type its note gives, where a reading
-wrote one (no request); otherwise one request through `claude -p`, no tools, with the title,
+wrote one (no request); otherwise one request to the coding agent (paperlib.ask_model), with the title,
 the summary and the abstract (arXiv's, else the paper's own opening): guide/type-prompt.md.
 A type already in the frontmatter is left alone (`paperlib read` and `paperlib set-type`
 change it), so running it again only fills what is still empty. experiments/paper-type
@@ -13,10 +13,13 @@ measured the request against whole-paper readings: 100 of 105 agreed, at $0.0034
 
     --dry-run    say how many papers would take their note's type and how many need a
                  request, and change nothing
-    --model ID   the model (default: `filing_model` in paper-library.yaml, else sonnet)
+    --model ID   the model (default: `filing_model` in paper-library.yaml, else sonnet for
+                 Claude Code)
     --jobs N     requests at a time (default 4)
 
 Prints a line per paper typed, and appends each request's usage to <cache>/fill-types.jsonl.
+With no coding agent set up (`paperlib agent`), only the notes' types are taken, and the
+papers that need a request are counted.
 Exit code 1 when a request failed: run it again for the rest.
 """
 
@@ -26,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from paperlib import (
-    CACHE_DIR, CONFIG, FILING_EFFORT, LIBRARY_DIR, ask_model, note_fields, paper_abstracts, paper_files,
+    AGENT, AGENT_HINT, CACHE_DIR, FILING_EFFORT, LIBRARY_DIR, agent_status, ask_model, model_for, note_fields, paper_abstracts, paper_files,
     paper_stem, read_paper, type_choice, type_prompts, write_paper,
 )
 
@@ -65,7 +68,8 @@ def main(argv):
             sys.exit(__doc__)
         else:
             names.append(arg)
-    model = options["--model"] or CONFIG.get("filing_model") or "sonnet"
+    model = options["--model"] or model_for("filing")
+    available, why = agent_status()
 
     untyped = [(p, read_paper(p)[0]) for p in targets(names)]
     untyped = [(p, meta) for p, meta in untyped if not meta.get("type")]
@@ -74,7 +78,8 @@ def main(argv):
     noted = {p for p, _ in from_note}
     to_ask = [(p, meta) for p, meta in untyped if p not in noted]
     print(f"fill-types: {len(untyped)} papers without a type: {len(from_note)} from their note, "
-          f"{len(to_ask)} to ask {model}" + (" (dry run)" if dry_run else ""))
+          + (f"{len(to_ask)} to ask {model or AGENT}" if available else f"{len(to_ask)} that need a coding agent")
+          + (" (dry run)" if dry_run else ""))
     if dry_run:
         return
 
@@ -82,6 +87,10 @@ def main(argv):
         set_type(paper, kind)
         print(f"  {kind:<9} (note)  {paper_stem(paper)}")
 
+    if to_ask and not available:
+        print(f"fill-types: {len(from_note)} from notes; {len(to_ask)} papers left without a type, "
+              f"since {why}. To type them, {AGENT_HINT}; or `paperlib set-type <paper> <type>`.")
+        return
     abstracts = paper_abstracts(p for p, _ in to_ask) if to_ask else {}
     system, template = type_prompts()
 
@@ -111,7 +120,7 @@ def main(argv):
                 continue
             asked += 1
             usd += usage.get("usd") or 0
-            out.write(json.dumps({"paper": paper_stem(paper), "type": kind, "model": model, **usage},
+            out.write(json.dumps({"paper": paper_stem(paper), "type": kind, "model": model or AGENT, **usage},
                                  ensure_ascii=False) + "\n")
             print(f"  {kind:<9} (asked) {paper_stem(paper)}", flush=True)
     print(f"fill-types: {len(from_note)} from notes, {asked} asked (${usd:.2f}), {failed} failed")

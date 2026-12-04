@@ -11,16 +11,18 @@ and after them the papers outside it that were looked at before. A paper skipped
 
 For any other arXiv paper it collects, without a model: arXiv's metadata; Semantic Scholar's
 venue and citation counts, with a grade of the citation rate (UPTAKE below); and which of
-the library's papers, notes and reviews name the title. Then two small requests through
-`claude -p`, no tools: the filing request of `paperlib add`, for the folder it would go in
+the library's papers, notes and reviews name the title. Then two small requests to the coding
+agent (paperlib.ask_model): the filing request of `paperlib add`, for the folder it would go in
 and the paper's type, and one that says what the paper proposes, its character, and how it
 relates to the nearest papers of that folder (guide/info-prompt.md).
 
     --json     one JSON object per paper, on one line each, for another program
     --abstract the abstract as a row too, for a paper not in the library (--json always has it)
-    --facts    no model requests: everything above them, in about two seconds
+    --facts    no model requests: everything above them, in about two seconds; also what
+               is given when no coding agent is set up (`paperlib agent`)
     --again    ignore the saved answer for a paper not in the library
-    --model ID the model (default: `info_model` in paper-library.yaml, else sonnet)
+    --model ID the model (default: `info_model` in paper-library.yaml, else sonnet for
+               Claude Code)
 
 Answers for papers not in the library are kept in the cache, per library. On a terminal the
 row names are bold and the status coloured; piped or redirected, the output is plain text.
@@ -35,9 +37,9 @@ from pathlib import Path
 from urllib.parse import quote
 
 from paperlib import (
-    CACHE_DIR, CONFIG, ENGINE_ROOT, FILING_EFFORT, LIBRARY_DIR, LIBRARY_ROOT, NOTES_DIR, OVERVIEW_DIR, REVIEWS_DIR,
-    arxiv_reply, ask_model, fetch, filing_choice, filing_prompts, find_by_title, load_reviews, load_topics,
-    norm_title, note_path, paper_index, paper_stem, read_paper, review_for,
+    AGENT_HINT, CACHE_DIR, ENGINE_ROOT, FILING_EFFORT, LIBRARY_DIR, LIBRARY_ROOT, NOTES_DIR, OVERVIEW_DIR, REVIEWS_DIR,
+    agent_status, arxiv_reply, ask_model, fetch, filing_choice, filing_prompts, find_by_title, load_reviews, load_topics,
+    model_for, norm_title, note_path, paper_index, paper_stem, read_paper, review_for,
     skipped_index, styled,
 )
 
@@ -232,13 +234,19 @@ def main(argv):
     sys.stdout.reconfigure(line_buffering=True)
     flags = {name: name in argv for name in ("--json", "--facts", "--again", "--abstract")}
     args = [a for a in argv if a not in flags]
-    model = CONFIG.get("info_model") or "sonnet"
+    model = model_for("info")
     if "--model" in args:
         at = args.index("--model")
         model = args[at + 1] if at + 1 < len(args) else model
         del args[at:at + 2]
     if not args:
         sys.exit(__doc__)
+    if not flags["--facts"]:
+        available, why = agent_status()
+        if not available:
+            print(f"info: facts only: {why}. For the folder and what a paper proposes, {AGENT_HINT}.",
+                  file=sys.stderr)
+            flags["--facts"] = True
     show = (lambda info: print(json.dumps(info, ensure_ascii=False))) if flags["--json"] else \
         (lambda info: print(table(info, flags["--abstract"]) + "\n"))
 

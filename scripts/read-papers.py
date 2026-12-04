@@ -7,8 +7,9 @@
 
 For every paper named, or under a scope (a folder of the library), that has no digest in
 notes/<stem>.md yet, sends the paper's reading view (paperlib read-view: its text layer cut
-at the references) to a model through
-`claude -p`, with no tools and at high effort, and writes the reply as the note. The prompt in
+at the references) to a model through the coding agent's
+command line (paperlib.ask_model), at high effort, and writes the reply as the note. It needs
+a coding agent (`paperlib agent`). The prompt in
 guide/reading-prompt.md, with the focus and the scope's papers, is the system prompt: the
 same for every paper of a scope, so the requests after the first read it from the prompt
 cache. Each paper is its own request, so nothing read earlier is paid for again, and a run
@@ -19,7 +20,7 @@ they differ: the whole paper is better evidence than the abstract it was filed f
     --limit N     read at most N papers in this run (to spend a known budget)
     --jobs N      requests at a time (default 4)
     --model ID    the reading model (default: `reader_model` in paper-library.yaml, else
-                  opus; experiments/reading-models compares the candidates)
+                  opus for Claude Code; experiments/reading-models compares the candidates)
     --focus FILE  a few lines on what the area's review will ask, put before the paper
     --redo        read again every paper named, whatever its note says
     --flagged     read again the papers named whose note is marked `reread:` (paperlib
@@ -47,8 +48,8 @@ from concurrent.futures import CancelledError, ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from paperlib import (
-    CACHE_DIR, CONFIG, ENGINE_ROOT, LIBRARY_DIR, NOTES_DIR, ask_model, note_fields, note_path, paper_files,
-    paper_index, paper_stem, read_paper, reread_reason, text_view, write_paper,
+    AGENT, AGENT_HINT, CACHE_DIR, ENGINE_ROOT, LIBRARY_DIR, NOTES_DIR, agent_status, ask_model, model_for,
+    note_fields, note_path, paper_files, paper_index, paper_stem, read_paper, reread_reason, text_view, write_paper,
 )
 
 SYSTEM = "You read research papers carefully and write precise notes on them."
@@ -102,7 +103,7 @@ class UsageLimit(RuntimeError):
     """The account's usage window is used up: nothing more can be read until it resets."""
 
 
-# What `claude -p` says when the usage window is used up ("You've hit your session limit ·
+# What `claude -p` (and Codex) says when the usage window is used up ("You've hit your session limit ·
 # resets 1:10am"), and when a request was refused for a moment (too many at once, the
 # service busy). The first stops the run; the second is retried after a pause.
 WINDOW_LIMIT = re.compile(r"(session|usage|weekly|daily|monthly) limit|resets? (at )?\d|quota|credit balance", re.I)
@@ -158,7 +159,7 @@ def read_one(paper, scope_dir, model, focus, template, appendix):
     if after and after != before:
         meta["type"] = after
         write_paper(paper, meta, body)
-    usage.update(paper=paper_stem(paper), model=model, seconds=round(time.time() - start), chars=len(view),
+    usage.update(paper=paper_stem(paper), model=model or AGENT, seconds=round(time.time() - start), chars=len(view),
                  type_before=before, type_after=after)
     return usage
 
@@ -184,7 +185,12 @@ def main(argv):
         targets += [s for _, scopes in review_scopes() for s in scopes]
     if not targets:
         sys.exit(__doc__)
-    model = options["--model"] or CONFIG.get("reader_model") or "opus"
+    available, why = agent_status()
+    if not available:
+        print(f"read: paperlib read writes notes with a coding agent, and {why}.\nTo read papers, {AGENT_HINT}.",
+              file=sys.stderr)
+        sys.exit(2)
+    model = options["--model"] or model_for("reader")
     focus = ""
     if options["--focus"]:
         focus = ("What the area's review will ask, so that the note captures it:\n\n"
@@ -217,7 +223,7 @@ def main(argv):
             done_before += 1
     if options["--limit"]:
         todo = todo[:int(options["--limit"])]
-    print(f"read: {len(papers)} papers, {done_before} already have a digest, reading {len(todo)} with {model}")
+    print(f"read: {len(papers)} papers, {done_before} already have a digest, reading {len(todo)} with {model or AGENT}")
 
     log = CACHE_DIR / "read-papers.jsonl"
     log.parent.mkdir(parents=True, exist_ok=True)

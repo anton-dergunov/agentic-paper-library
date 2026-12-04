@@ -10,9 +10,10 @@ again (after updating the engine, or on another machine):
   INBOX.txt;
 - AGENTS.md (the reader's own instructions, importing the generated guide) and
   CLAUDE.md, which points Claude Code at AGENTS.md;
-- .claude/skills/<name>: a symlink to each of the engine's skills, so Claude
-  Code opened on the library has them and engine edits show up at once (links to
-  skills the engine no longer has are removed);
+- .claude/skills/<name> and .agents/skills/<name>: a symlink to each of the
+  engine's skills, so Claude Code and Codex opened on the library have them and
+  engine edits show up at once (links to skills the engine no longer has are
+  removed);
 - the PDF link named by `pdf_link:` (default pdf/), a symlink to the PDF root,
   so an editor opened on the library shows the PDFs next to their text;
 - .vscode/settings.json for the PDF viewer, and .gitignore entries for the
@@ -47,6 +48,13 @@ pdf_link: pdf
 # Optional: a folder for the reader's own note per paper (the overview skill
 # writes there), e.g. in an Obsidian vault.
 # overview_dir: ~/obsidian/Papers
+
+# The coding agent that `paperlib add`, `info`, `fill-types` and `read` ask:
+# claude (Claude Code, the default), codex, antigravity, command (any program
+# that reads a prompt on stdin, named by agent_command), or none. PAPERLIB_AGENT
+# overrides it on one machine. `paperlib agent` shows the one in use.
+# agent: claude
+# agent_command: ollama run qwen3:8b
 
 # Optional: the areas to read and review, in order (paperlib reading); without
 # it, the top-level folders.
@@ -87,10 +95,10 @@ Lead with the intuition and a concrete example before the formalism; restate
 heavy notation in plain terms. Say what is new compared with papers already in
 the library, and give page numbers for anything worth looking up in the PDF.
 
-@.claude/library-guide.md
+The library's conventions, which every session follows: @.claude/library-guide.md
 """
 
-GITIGNORE = ["*.pdf", ".DS_Store", ".claude/skills/", ".claude/settings.local.json", "reviews/.work/"]
+GITIGNORE = ["*.pdf", ".DS_Store", ".claude/skills/", ".agents/skills/", ".claude/settings.local.json", "reviews/.work/"]
 
 
 def write_new(path, text):
@@ -151,15 +159,17 @@ def main(argv):
     write_new(root / "CLAUDE.md", "@AGENTS.md\n")
 
     if skills:
-        for skill in sorted((ENGINE / "skills").iterdir()):
-            if (skill / "SKILL.md").exists():
-                symlink(root / ".claude" / "skills" / skill.name, skill)
-        # Links to skills the engine has since removed or renamed.
-        for link in (root / ".claude" / "skills").iterdir():
-            if (link.is_symlink() and not link.exists()
-                    and Path(os.readlink(link)).parent == ENGINE / "skills"):
-                link.unlink()
-                print(f"init: removed the link to a skill that is gone: {link.name}")
+        # Claude Code finds skills in .claude/skills, Codex in .agents/skills.
+        for folder in (root / ".claude" / "skills", root / ".agents" / "skills"):
+            for skill in sorted((ENGINE / "skills").iterdir()):
+                if (skill / "SKILL.md").exists():
+                    symlink(folder / skill.name, skill)
+            # Links to skills the engine has since removed or renamed.
+            for link in folder.iterdir():
+                if (link.is_symlink() and not link.exists()
+                        and Path(os.readlink(link)).parent == ENGINE / "skills"):
+                    link.unlink()
+                    print(f"init: removed the link to a skill that is gone: {link.name}")
     if paperlib.PDF_LINK_DIR and not paperlib.PDF_ROOT.resolve().is_relative_to(root):
         symlink(paperlib.PDF_LINK_DIR, paperlib.PDF_ROOT)
 
@@ -209,6 +219,10 @@ def main(argv):
     if not shutil.which("pdftotext"):
         print("  note: pdftotext is not installed; adding a paper needs it (it comes with poppler: "
               "brew install poppler, or apt install poppler-utils)")
+    available, why = paperlib.agent_status()
+    if not available:
+        print(f"  note: {why}. Adding a paper then needs its folder (`paperlib add <id> --to <topic>`), "
+              f"and `paperlib read` is not available; {paperlib.AGENT_HINT}")
     sys.stdout.flush()
     env = dict(os.environ, PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"])
     return subprocess.run([sys.executable, str(ENGINE / "scripts" / "build-index.py")], env=env).returncode
