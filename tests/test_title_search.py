@@ -17,7 +17,7 @@ ENGINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ENGINE / "scripts"))
 os.environ.setdefault("PAPER_LIBRARY", tempfile.mkdtemp())  # paperlib reads a library when it loads
 
-from paperlib import rank_titles, title_match, title_words  # noqa: E402
+from paperlib import find_by_title, rank_titles, title_match, title_words  # noqa: E402
 
 failures = 0
 
@@ -83,5 +83,24 @@ check("loose words: the share of them held ranks first",
       ranked_titles("graph neural molecules", found)[-1] == "Networks of neural graphs", ranked_titles("graph neural molecules", found))
 check("arXiv's order breaks a tie",
       [i for i, _ in rank_titles("x", entries("Alpha beta", "Gamma delta"))] == ["2401.00001", "2401.00002"])
+
+
+check("a camel-case name's words are split, dashes ignored",
+      title_words("SWE-ContextBench") == ["swe", "context", "bench"], title_words("SWE-ContextBench"))
+check("acronyms stay whole", title_words("LLMs GPT") == ["llms", "gpt"], title_words("LLMs GPT"))
+
+found = entries("ContextBench: A Benchmark for Context Retrieval in Coding Agents", "An Unrelated Study of Benches",
+                "SWE Context Bench: A Benchmark for Context Learning in Coding")
+check("SWE-ContextBench ranks the title that has the words apart first",
+      ranked_titles("SWE-ContextBench", found)[0].startswith("SWE Context Bench"), ranked_titles("SWE-ContextBench", found))
+check("the words apart rank a one-word title first", ranked_titles("Context Bench", found)[0].startswith("ContextBench"),
+      ranked_titles("Context Bench", found))
+check("a title with a subtitle is for the reader to choose",
+      title_match("SWE-ContextBench", rank_titles("SWE-ContextBench", found)) is None)
+check("the whole title, written joined, is the match", title_match("ContextBench", rank_titles("ContextBench", entries(
+      "Context Bench", "Context Bench Again"))) == "2401.00001")
+check("a library title with the words apart is found by the joined name",
+      find_by_title("SWE-ContextBench", {"a": "SWE Context Bench: A Benchmark", "b": "Other"}) == ["a"])
+check("and the other way round", find_by_title("Context Bench", {"a": "ContextBench: A Benchmark"}) == ["a"])
 
 sys.exit(1 if failures else 0)

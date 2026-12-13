@@ -668,10 +668,17 @@ def norm_title(title):
     return " ".join(re.sub(r"[^a-z0-9]+", " ", str(title or "").lower()).split())
 
 
+def norm_name(text):
+    """norm_title with the words a camel-case name joins split apart: "SWE-ContextBench" is
+    "swe context bench", as the paper's title may write it. Only a capital after a lowercase
+    letter splits, so acronyms ("LLMs", "GPT") stay whole."""
+    return norm_title(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(text or "")))
+
+
 def find_by_title(words, titles):
     """The keys of `titles` (key -> title) whose title holds all the words given."""
-    wanted = norm_title(words).split()
-    return [key for key, title in titles.items() if wanted and all(w in norm_title(title).split() for w in wanted)]
+    wanted = norm_name(words).split()
+    return [key for key, title in titles.items() if wanted and all(w in norm_name(title).split() for w in wanted)]
 
 
 ARXIV_API = "https://export.arxiv.org/api/query"
@@ -681,7 +688,7 @@ TITLE_STOP_WORDS = set("the and for with from into via are its our their this th
 def title_words(words):
     """The words of a title that say something: lowercase, without stop words and short words
     (a number stays: the 2 of "Llama 2"). Stop words make arXiv's AND search match nothing."""
-    return [w for w in norm_title(words).split()
+    return [w for w in norm_name(words).split()
             if w not in TITLE_STOP_WORDS and (len(w) > 2 or w.isdigit())]
 
 
@@ -689,7 +696,7 @@ def _title_forms(title):
     """A title normalised whole, and its part before the first colon (the name of a paper
     whose title goes on with a subtitle), or None when it has no colon."""
     title = str(title or "")
-    return norm_title(title), (norm_title(title.split(":")[0]) if ":" in title else None)
+    return norm_name(title), (norm_name(title.split(":")[0]) if ":" in title else None)
 
 
 def _is_the_title(wanted, title):
@@ -704,7 +711,7 @@ def rank_titles(words, entries):
     best match for the title words first: a title that is the words (or whose part before a
     colon is), then one holding them as a phrase, then the share of their content words it
     holds, then the fewest words beyond them. A tie keeps arXiv's own order, its relevance."""
-    wanted = norm_title(words)
+    wanted = norm_name(words)
     content = title_words(words)
 
     def key(item):
@@ -726,15 +733,18 @@ def title_match(words, ranked):
     (a paper posted twice) are for the reader too."""
     if len(ranked) == 1:
         return ranked[0][0]
-    wanted = norm_title(words)
-    exact = [arxiv_id for arxiv_id, entry in ranked if wanted and norm_title(entry.get("title")) == wanted]
+    wanted = norm_name(words)
+    exact = [arxiv_id for arxiv_id, entry in ranked if wanted and norm_name(entry.get("title")) == wanted]
     return exact[0] if len(exact) == 1 else None
 
 
 def arxiv_title_search(words, max_results=50):
     """arXiv's papers whose titles hold the words, ranked by rank_titles; None when arXiv gives
-    no usable answer. The words as a phrase first; when nothing has it (a loose or partial
-    title), every content word anywhere in the title, after the pause the API asks for.
+    no usable answer. The words as a phrase first; when nothing has it, the phrase with a
+    camel-case name's words split ("SWE-ContextBench" is titled "SWE Context Bench": arXiv
+    matches whole words); when nothing has that either (a loose or partial title), every
+    content word anywhere in the title. Each request after the first waits the pause the API
+    asks for.
 
     arXiv's own relevance knows nothing of how well known a paper is, so a phrase many titles
     share (a method and its variants) may leave the paper meant out of the first 50; more of
@@ -742,13 +752,20 @@ def arxiv_title_search(words, max_results=50):
     found = re.findall(r"\w+", str(words or ""))
     if not found:
         return []
-    phrase = "+".join(quote(w) for w in found)
-    entries = arxiv_reply(fetch(f"{ARXIV_API}?search_query=ti:%22{phrase}%22&max_results={max_results}", attempts=5))
+    split = norm_name(words).split()
     content = title_words(words)
-    if not entries and content:
-        time.sleep(3)
-        every = "+AND+".join(f"ti:{quote(w)}" for w in content)
-        entries = arxiv_reply(fetch(f"{ARXIV_API}?search_query={every}&max_results={max_results}", attempts=5))
+    queries = [f"ti:%22{'+'.join(quote(w) for w in found)}%22"]
+    if split != norm_title(words).split():
+        queries.append(f"ti:%22{'+'.join(quote(w) for w in split)}%22")
+    if content:
+        queries.append("+AND+".join(f"ti:{quote(w)}" for w in content))
+    entries = {}
+    for number, query in enumerate(queries):
+        if number:
+            time.sleep(3)
+        entries = arxiv_reply(fetch(f"{ARXIV_API}?search_query={query}&max_results={max_results}", attempts=5))
+        if entries:
+            break
     return None if entries is None else rank_titles(words, entries)
 
 

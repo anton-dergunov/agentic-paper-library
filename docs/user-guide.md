@@ -188,7 +188,7 @@ The agent uses them too, when grep would miss a paper that words a topic differe
 ```bash
 paperlib add 2305.18290                                  # a model picks the folder and the type, and writes the summary
 paperlib add 2305.18290 --dry-run                        # show the folder, the type and the summary, add nothing
-paperlib add --title "direct preference optimization your language model"   # by its title's words: added when they name one paper, else the closest titles are listed
+paperlib add --title "direct preference optimization your language model"   # by its title's words (a name written as one word, such as SWE-ContextBench, also finds a title that has its words apart): added when they name one paper, else the closest titles are listed
 paperlib add 2305.18290 --to llm/post-training           # into this folder; without an agent, no summary or type
 paperlib add-arxiv 2305.18290 llm/post-training          # or name the folder yourself
 paperlib add-pdf ~/Downloads/paper.pdf ml/classics --title "The Exact Title"
